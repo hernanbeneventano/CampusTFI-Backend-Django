@@ -2,11 +2,11 @@
 # servicio ya configurado (Blueprint) en lugar de llenar el formulario a mano.
 #
 # Las credenciales NO van acá: este archivo se versiona. Las que están
-# marcadas con `sync: false` se cargan desde el panel de Render.
+# marcadas con `sync: false` quedan vacías y se cargan desde el panel.
 
 services:
   - type: web
-    name: campustfi-backend
+    name: campustfi-backend-django
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
@@ -30,6 +30,26 @@ services:
       - key: HOST
         value: 0.0.0.0
 
+      # Con un host que no esté en la lista, Django contesta 400 a todo. Se
+      # toma del propio servicio para no escribir el dominio a mano ni que
+      # quede viejo si cambia.
+      - key: DJANGO_ALLOWED_HOSTS
+        fromService:
+          type: web
+          name: campustfi-backend-django
+          property: host
+
+      # Django no arranca sin una. El campus no la usa —no hay sesiones, ni
+      # CSRF, ni firmas de Django—, pero si falta se sortea en cada arranque.
+      # `generateValue` la crea una vez y la conserva.
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+
+      # Con DEBUG encendido, un error muestra la traza y la configuración en
+      # la respuesta. Es el descuido más caro de Django en producción.
+      - key: DJANGO_DEBUG
+        value: "no"
+
       # El origen de la interfaz, sin la ruta del repositorio ni barra final.
       # Sin esto el navegador rechaza cada respuesta por origen cruzado.
       - key: FRONTEND_URL
@@ -45,13 +65,21 @@ services:
       # Ruta del archivo secreto con la clave de la cuenta de servicio de
       # Firebase. Se sube en Render › Environment › Secret Files con ese
       # mismo nombre; el contenido no pasa por el repositorio.
+      #
+      # Es obligatorio: Firestore viene activo y sin credenciales el servidor
+      # no arranca, para no aceptar cambios que solo vivirían en memoria.
       - key: GOOGLE_APPLICATION_CREDENTIALS
         value: /etc/secrets/firebase-key.json
 
-      # Firma de las direcciones de las fotos y credenciales de Cloudflare R2.
-      # Se cargan en el panel: no se versionan.
+      # Firma las direcciones de las fotos y los adjuntos. Si falta, se genera
+      # una nueva en cada arranque y las direcciones ya entregadas dejan de
+      # servir: los avatares dan 404 hasta recargar.
       - key: FIRMA_FOTOS
-        sync: false
+        generateValue: true
+
+      # Cloudflare R2, donde viven los archivos. Se cargan en el panel.
+      # Sin esto el campus funciona, pero los archivos quedan en memoria y se
+      # pierden en cada reinicio —y en el plan gratuito el servicio se duerme—.
       - key: R2_ACCOUNT_ID
         sync: false
       - key: R2_ACCESS_KEY_ID
@@ -61,7 +89,12 @@ services:
       - key: R2_BUCKET_NAME
         sync: false
 
-      # Opcional: sin ella Google Books responde 429 casi siempre y la
-      # Biblioteca busca con Open Library sola.
-      - key: GOOGLE_BOOKS_API_KEY
+      # El servicio de catálogos externos (el backend en Node), cuando esté
+      # desplegado. Por omisión apunta a 127.0.0.1:4000, que en Render no es
+      # nadie: hasta que se cargue, la búsqueda en catálogos externos falla y
+      # la pantalla lo avisa. El resto de la Biblioteca funciona igual.
+      - key: CATALOGOS_URL
+        sync: false
+      # Solo si en ese servicio se definió CLAVE_INTERNA, y con el mismo valor.
+      - key: CATALOGOS_CLAVE
         sync: false
