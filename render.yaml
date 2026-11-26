@@ -1,0 +1,67 @@
+# Despliegue en Render. Con este archivo en la raíz, Render ofrece crear el
+# servicio ya configurado (Blueprint) en lugar de llenar el formulario a mano.
+#
+# Las credenciales NO van acá: este archivo se versiona. Las que están
+# marcadas con `sync: false` se cargan desde el panel de Render.
+
+services:
+  - type: web
+    name: campustfi-backend
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m app.main
+
+    # El campus mantiene su copia de trabajo en memoria y persiste en
+    # Firestore por diferencia. Con dos instancias cada una tendría su propio
+    # campus y la última en responder pisaría lo de la otra, así que esto no
+    # se escala horizontalmente sin cambiar antes la forma de guardar.
+    numInstances: 1
+
+    healthCheckPath: /api/salud
+
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+
+      # Render enruta al puerto que publica en PORT, y solo alcanza al
+      # proceso si escucha en todas las interfaces. El valor por omisión del
+      # servidor es 127.0.0.1, que en un contenedor no lo ve nadie.
+      - key: HOST
+        value: 0.0.0.0
+
+      # El origen de la interfaz, sin la ruta del repositorio ni barra final.
+      # Sin esto el navegador rechaza cada respuesta por origen cruzado.
+      - key: FRONTEND_URL
+        value: https://hernanbeneventano.github.io
+
+      # Que nadie entre sin token. Viene así, se deja explícito.
+      - key: PERMITIR_USUARIO_SIN_TOKEN
+        value: "no"
+
+      - key: RECARGA_AUTOMATICA
+        value: "no"
+
+      # Ruta del archivo secreto con la clave de la cuenta de servicio de
+      # Firebase. Se sube en Render › Environment › Secret Files con ese
+      # mismo nombre; el contenido no pasa por el repositorio.
+      - key: GOOGLE_APPLICATION_CREDENTIALS
+        value: /etc/secrets/firebase-key.json
+
+      # Firma de las direcciones de las fotos y credenciales de Cloudflare R2.
+      # Se cargan en el panel: no se versionan.
+      - key: FIRMA_FOTOS
+        sync: false
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET_NAME
+        sync: false
+
+      # Opcional: sin ella Google Books responde 429 casi siempre y la
+      # Biblioteca busca con Open Library sola.
+      - key: GOOGLE_BOOKS_API_KEY
+        sync: false
